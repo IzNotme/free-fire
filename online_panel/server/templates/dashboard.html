@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>GAMING PANEL DASHBOARD</title>
+    <script src="https://cdn.socket.io/4.5.0/socket.io.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; user-select: none; }
+        body {
+            background: linear-gradient(135deg, #0a0a0a 0%, #0a0a2a 100%);
+            font-family: 'Segoe UI', monospace;
+            color: #0f0;
+            min-height: 100vh;
+        }
+        .navbar {
+            background: #000;
+            padding: 15px 30px;
+            border-bottom: 1px solid #0f0;
+            display: flex;
+            justify-content: space-between;
+        }
+        .container { padding: 20px; max-width: 1200px; margin: auto; }
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+            gap: 15px;
+            margin-top: 20px;
+        }
+        .card {
+            background: rgba(0,0,0,0.85);
+            border: 1px solid #0f0;
+            border-radius: 10px;
+            padding: 15px;
+            transition: 0.3s;
+        }
+        .card:hover { transform: translateY(-2px); box-shadow: 0 5px 20px rgba(0,255,0,0.2); }
+        .card-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid #333;
+        }
+        .toggle {
+            width: 50px;
+            height: 25px;
+            background: #333;
+            border-radius: 25px;
+            cursor: pointer;
+            position: relative;
+            transition: 0.3s;
+        }
+        .toggle.active { background: #0f0; }
+        .toggle::after {
+            content: '';
+            width: 21px;
+            height: 21px;
+            background: white;
+            border-radius: 50%;
+            position: absolute;
+            top: 2px;
+            left: 3px;
+            transition: 0.3s;
+        }
+        .toggle.active::after { left: 26px; }
+        .status-badge {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            background: #000;
+            padding: 10px 15px;
+            border-radius: 20px;
+            border: 1px solid #0f0;
+            font-size: 12px;
+        }
+        .online { color: #0f0; }
+        .offline { color: #f00; }
+        select, input {
+            background: #111;
+            border: 1px solid #0f0;
+            color: #0f0;
+            padding: 5px;
+            margin-top: 10px;
+            width: 100%;
+            border-radius: 5px;
+        }
+        .hotkey {
+            background: #0f0;
+            color: #000;
+            padding: 2px 8px;
+            border-radius: 5px;
+            font-size: 12px;
+            font-weight: bold;
+        }
+        button {
+            background: #0f0;
+            color: #000;
+            border: none;
+            padding: 5px 10px;
+            cursor: pointer;
+            border-radius: 5px;
+            margin-top: 10px;
+        }
+        .agent-status {
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            margin-right: 5px;
+        }
+    </style>
+</head>
+<body>
+    <div class="navbar">
+        <span>🎮 GAMING PANEL v2.0</span>
+        <span>Welcome, <span id="username">User</span> | <a href="/api/logout" style="color:#0f0;">Logout</a></span>
+    </div>
+    <div class="container">
+        <h2>🎯 CONTROL PANEL</h2>
+        <div class="grid" id="featuresGrid"></div>
+    </div>
+    <div class="status-badge">
+        <div id="agentStatus">
+            <span class="agent-status offline"></span> Agent: <span id="agentText">Offline</span>
+        </div>
+    </div>
+
+    <script>
+        let socket = null;
+        let features = {};
+        
+        async function loadFeatures() {
+            const res = await fetch('/api/features');
+            features = await res.json();
+            renderGrid();
+        }
+        
+        function renderGrid() {
+            const grid = document.getElementById('featuresGrid');
+            grid.innerHTML = '';
+            
+            const featureList = [
+                {id: 'aimbot', name: '🎯 AIMBOT', desc: 'External aimbot with FOV control'},
+                {id: 'sniper_scope', name: '🔭 SNIPER SCOPE', desc: 'No-zoom scope mode'},
+                {id: 'sniper_aim', name: '🎯 SNIPER AIM', desc: 'Enhanced sniper aim assist'},
+                {id: 'sniper_switch', name: '🔄 SNIPER SWITCH', desc: 'Auto switch to sniper'},
+                {id: 'm82b_switch', name: '💪 M82B SWITCH', desc: 'Prioritize M82B'},
+                {id: 'speed_30x', name: '⚡ SPEED 30x', desc: '30x movement speed'},
+                {id: 'glich_fire', name: '🔥 GLICH FIRE', desc: 'No fire delay'},
+                {id: 'chams_moco', name: '👁️ CHAMS MOCO', desc: 'Wallhack + motion'},
+                {id: 'stream_mode', name: '📺 STREAM MODE', desc: 'Hide overlay from capture'},
+                {id: 'mute_sound', name: '🔇 MUTE SOUND', desc: 'Mute all game audio'}
+            ];
+            
+            for (let f of featureList) {
+                const feature = features[f.id] || {enabled: false, settings: {}};
+                const card = document.createElement('div');
+                card.className = 'card';
+                card.innerHTML = `
+                    <div class="card-header">
+                        <strong>${f.name}</strong>
+                        <div class="toggle ${feature.enabled ? 'active' : ''}" data-feature="${f.id}"></div>
+                    </div>
+                    <small>${f.desc}</small>
+                    ${f.id === 'aimbot' ? `
+                        <div style="margin-top:10px">
+                            <div>FOV: <span id="fovVal">${feature.settings?.fov || 100}</span></div>
+                            <input type="range" id="fovSlider" min="30" max="300" value="${feature.settings?.fov || 100}" style="width:100%">
+                            <div>Smoothness: <span id="smoothVal">${feature.settings?.smoothness || 5}</span></div>
+                            <input type="range" id="smoothSlider" min="1" max="20" value="${feature.settings?.smoothness || 5}" style="width:100%">
+                            <div>Aim Bone: 
+                                <select id="aimBone">
+                                    <option value="head" ${feature.settings?.bone === 'head' ? 'selected' : ''}>HEAD</option>
+                                    <option value="neck" ${feature.settings?.bone === 'neck' ? 'selected' : ''}>NECK</option>
+                                    <option value="chest" ${feature.settings?.bone === 'chest' ? 'selected' : ''}>CHEST</option>
+                                </select>
+                            </div>
+                        </div>
+                    ` : ''}
+                `;
+                grid.appendChild(card);
+            }
+            
+            // Attach toggle events
+            document.querySelectorAll('.toggle').forEach(toggle => {
+                toggle.addEventListener('click', async (e) => {
+                    const feature = toggle.dataset.feature;
+                    const isActive = toggle.classList.contains('active');
+                    const newState = !isActive;
+                    
+                    const res = await fetch('/api/toggle', {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({feature, enabled: newState})
+                    });
+                    
+                    if (res.ok) {
+                        toggle.classList.toggle('active', newState);
+                    }
+                });
+            });
+            
+            // Attach slider events
+            const fovSlider = document.getElementById('fovSlider');
+            if (fovSlider) {
+                fovSlider.addEventListener('input', (e) => {
+                    document.getElementById('fovVal').innerText = e.target.value;
+                    updateAimbotSettings();
+                });
+            }
+            const smoothSlider = document.getElementById('smoothSlider');
+            if (smoothSlider) {
+                smoothSlider.addEventListener('input', (e) => {
+                    document.getElementById('smoothVal').innerText = e.target.value;
+                    updateAimbotSettings();
+                });
+            }
+            const aimBone = document.getElementById('aimBone');
+            if (aimBone) {
+                aimBone.addEventListener('change', updateAimbotSettings);
+            }
+        }
+        
+        async function updateAimbotSettings() {
+            const fov = document.getElementById('fovSlider')?.value || 100;
+            const smoothness = document.getElementById('smoothSlider')?.value || 5;
+            const bone = document.getElementById('aimBone')?.value || 'head';
+            
+            await fetch('/api/update_settings', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({feature: 'aimbot', settings: {fov: parseInt(fov), smoothness: parseInt(smoothness), bone}})
+            });
+        }
+        
+        function connectAgentSocket() {
+            socket = io();
+            
+            socket.on('connect', () => {
+                socket.emit('agent_connect', {
+                    username: document.getElementById('username').innerText,
+                    api_key: 'local_agent_key'
+                });
+            });
+            
+            socket.on('agent_status', (data) => {
+                const statusDiv = document.getElementById('agentText');
+                const statusDot = document.querySelector('.agent-status');
+                if (data.online) {
+                    statusDiv.innerText = 'Online';
+                    statusDot.className = 'agent-status online';
+                    statusDot.style.backgroundColor = '#0f0';
+                } else {
+                    statusDiv.innerText = 'Offline';
+                    statusDot.className = 'agent-status offline';
+                    statusDot.style.backgroundColor = '#f00';
+                }
+            });
+        }
+        
+        document.getElementById('username').innerText = '${username}';
+        loadFeatures();
+        connectAgentSocket();
+    </script>
+</body>
+</html>
